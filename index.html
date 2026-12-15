@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>选股鱼</title>
+<meta name="description" content="A股主板全市场均线位置，按距月线筛股">
+<meta name="theme-color" content="#0E8388">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="选股鱼">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="./icons/icon-192.png">
+<link rel="stylesheet" href="./style.css">
+<style>
+body { padding-top: env(safe-area-inset-top); }
+@media (display-mode: standalone) {
+  body { padding-top: env(safe-area-inset-top); }
+}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "react": "./vendor/miniapp-react.js",
+    "react-dom": "./vendor/miniapp-react-dom.js",
+    "react-dom/client": "./vendor/miniapp-react-dom-client.js",
+    "react/jsx-runtime": "./vendor/miniapp-jsx-runtime.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="root"></div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

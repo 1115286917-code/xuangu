@@ -5,6 +5,24 @@ import snap from './snapshot.js';
 const AS_OF = snap.asOf;
 const AS_OF_FMT = `${AS_OF.slice(0, 4)}-${AS_OF.slice(4, 6)}-${AS_OF.slice(6, 8)}`;
 const PIN_KEY = 'xuangu.pins.v1';
+const UI_KEY = 'xuangu.ui.v1';
+const IS_WEB = typeof location !== 'undefined' && /^https?:/.test(location.protocol);
+const loadUi = () => {
+  try {
+    const o = JSON.parse(localStorage.getItem(UI_KEY));
+    return o && typeof o === 'object' ? o : {};
+  } catch (e2) {
+    return {};
+  }
+};
+const codeFromUrl = () => {
+  try {
+    const c = new URLSearchParams(location.search).get('c');
+    return c && /^\d{6}$/.test(c) ? c : null;
+  } catch (e3) {
+    return null;
+  }
+};
 const BATCH = 80;
 const FIRST = 80;
 const STEP = 200;
@@ -131,7 +149,7 @@ function loadPins() {
   try {
     const a = JSON.parse(localStorage.getItem(PIN_KEY));
     return Array.isArray(a) ? a.map(String) : [];
-  } catch (e2) {
+  } catch (e4) {
     return [];
   }
 }
@@ -187,43 +205,61 @@ const fmtKDate = (v) => {
   const s = String(v);
   return s.length >= 8 ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : s;
 };
-function KLine({ data, dates }) {
+function KLine({ data, dates, m60 }) {
   const [sel, setSel] = useState(null);
+  const [range, setRange] = useState(60);
   const svgRef = useRef(null);
+  useEffect(() => {
+    setSel(null);
+  }, [range]);
   if (!data || data.length < 10) return null;
-  const W = 340, H = 196, PL = 2, PR = 40, PT = 10, PB = 8;
+  const nAll = data.length;
+  const rng = Math.min(range, nAll);
+  const off = nAll - rng;
+  const view = data.slice(off);
+  const n = view.length;
+  const W = 340, H = 246, PL = 2, PR = 40, PT = 10, PB = 6;
+  const volH = 40, gap = 8;
+  const priceBot = H - PB - volH - gap;
   const closes = data.map((d) => d[3]);
-  const maOf = (n) =>
+  const maOf = (len) =>
     closes.map((_, i) => {
-      if (i < n - 1) return null;
+      if (i < len - 1) return null;
       let s = 0;
-      for (let j = i - n + 1; j <= i; j++) s += closes[j];
-      return s / n;
+      for (let j = i - len + 1; j <= i; j++) s += closes[j];
+      return s / len;
     });
-  const ma5 = maOf(5), ma10 = maOf(10), ma20 = maOf(20);
+  const ma5 = maOf(5).slice(off);
+  const ma10 = maOf(10).slice(off);
+  const ma20 = maOf(20).slice(off);
+  const ma60 = m60 && m60.length === nAll ? m60.slice(off) : null;
   const all = [
-    ...data.map((d) => d[1]),
-    ...data.map((d) => d[2]),
+    ...view.map((d) => d[1]),
+    ...view.map((d) => d[2]),
     ...ma5.filter((x) => x != null),
     ...ma10.filter((x) => x != null),
     ...ma20.filter((x) => x != null),
+    ...(ma60 ? ma60.filter((x) => x != null) : []),
   ];
   const hi = Math.max(...all);
   const lo = Math.min(...all);
   const span = hi - lo || 1;
-  const n = data.length;
   const plotW = W - PL - PR;
   const xOf = (i) => PL + ((i + 0.5) / n) * plotW;
-  const yOf = (v) => PT + ((hi - v) / span) * (H - PT - PB);
+  const yOf = (v) => PT + ((hi - v) / span) * (priceBot - PT);
   const cw = Math.max(2, (plotW / n) * 0.64);
   const line = (arr) =>
     arr
       .map((v, i) => (v == null ? null : `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`))
       .filter(Boolean)
       .join(' ');
-  const last = data[n - 1];
-  const cur = sel != null ? data[sel] : null;
-  const pc = sel != null && sel > 0 ? data[sel - 1][3] : null;
+  const amts = view.map((d) => d[4] || 0);
+  const maxAmt = Math.max(...amts) || 1;
+  const vyOf = (a) => H - PB - (a / maxAmt) * volH;
+  const last = view[n - 1];
+  const selIn = sel != null && sel < n ? sel : null;
+  const cur = selIn != null ? view[selIn] : null;
+  const pc = selIn != null && selIn + off > 0 ? data[selIn + off - 1][3] : null;
   const pchg = cur && pc ? (cur[3] / pc - 1) * 100 : null;
   const pick = (e) => {
     const el = svgRef.current;
@@ -235,15 +271,20 @@ function KLine({ data, dates }) {
   };
   return (
     _jsxs('div', { children: [
-      _jsx('div', { className: "kinfo", children: 
+      _jsxs('div', { className: "krange", children: [
+        _jsx('button', { className: rng === 20 ? 'on' : '', onClick: () => setRange(20), children: "20日"})
+        , _jsx('button', { className: rng === 60 ? 'on' : '', onClick: () => setRange(60), children: "60日"})
+      ]})
+      , _jsx('div', { className: "kinfo", children: 
         cur ? (
           _jsxs(_Fragment, { children: [
-            _jsx('span', { className: "kdate", children: fmtKDate(dates && dates[sel])})
+            _jsx('span', { className: "kdate", children: fmtKDate(dates && dates[selIn + off])})
             , _jsxs('span', { children: ["开 " , cur[0].toFixed(2)]})
             , _jsxs('span', { children: ["高 " , cur[1].toFixed(2)]})
             , _jsxs('span', { children: ["低 " , cur[2].toFixed(2)]})
             , _jsxs('span', { className: tone(pchg), children: ["收 " , cur[3].toFixed(2)]})
             , _jsx('span', { className: tone(pchg), children: pchg == null ? '' : pct(pchg)})
+            , cur[4] != null ? _jsxs('span', { children: ["额 " , amt(cur[4] * 1e4)]}) : null
           ]})
         ) : (
           _jsx('span', { className: "khint", children: "👆 点一下 K 线看当日数据"   })
@@ -258,8 +299,9 @@ function KLine({ data, dates }) {
             })
           ]}, i)
         ))
-        , data.map((d, i) => {
-          const [o, h, l, c] = d;
+        , _jsx('line', { x1: PL, x2: W - PR, y1: priceBot + gap / 2, y2: priceBot + gap / 2, stroke: "var(--line)", strokeWidth: "0.6",} )
+        , view.map((d, i) => {
+          const [o, h, l, c, a] = d;
           const up = c >= o;
           const col = up ? 'var(--up)' : 'var(--down)';
           const x = xOf(i);
@@ -267,35 +309,41 @@ function KLine({ data, dates }) {
           const top = yOf(Math.max(o, c));
           const bot = yOf(Math.min(o, c));
           const bh = Math.max(1, bot - top);
+          const vtop = vyOf(a || 0);
           return (
             _jsxs('g', { children: [
               _jsx('line', { x1: x, x2: x, y1: yOf(h), y2: yOf(l), stroke: col, strokeWidth: "1",} )
               , _jsx('rect', { x: x - cw / 2, y: top, width: cw, height: bh, fill: col,} )
+              , _jsx('rect', { x: x - cw / 2, y: vtop, width: cw, height: Math.max(0.5, H - PB - vtop), fill: col, opacity: "0.45",} )
             ]}, i)
           );
         })
         , _jsx('polyline', { points: line(ma5), fill: "none", stroke: "#e8a33d", strokeWidth: "1",} )
         , _jsx('polyline', { points: line(ma10), fill: "none", stroke: "#3b82f6", strokeWidth: "1",} )
         , _jsx('polyline', { points: line(ma20), fill: "none", stroke: "#a855f7", strokeWidth: "1",} )
+        , ma60 ? _jsx('polyline', { points: line(ma60), fill: "none", stroke: "#7d8b96", strokeWidth: "1", strokeDasharray: "4 2" ,} ) : null
         , _jsx('circle', { cx: xOf(n - 1), cy: yOf(last[3]), r: "2.2", fill: "var(--accent)",} )
         , cur ? (
           _jsxs('g', { pointerEvents: "none", children: [
             _jsx('line', {
-              x1: xOf(sel), x2: xOf(sel), y1: PT, y2: H - PB,
+              x1: xOf(selIn), x2: xOf(selIn), y1: PT, y2: H - PB,
               stroke: "var(--ink2)", strokeWidth: "0.7", strokeDasharray: "3 2" ,}
             )
             , _jsx('circle', {
-              cx: xOf(sel), cy: yOf(cur[3]), r: "4.5",
+              cx: xOf(selIn), cy: yOf(cur[3]), r: "4.5",
               fill: "none", stroke: "var(--accent)", strokeWidth: "1.4",}
             )
           ]})
         ) : null
       ]})
       , _jsxs('div', { className: "kleg", children: [
-        _jsxs('span', { children: [_jsx('i', { style: { background: '#e8a33d' },} ), "MA5", cur && ma5[sel] != null ? ` ${ma5[sel].toFixed(2)}` : '']})
-        , _jsxs('span', { children: [_jsx('i', { style: { background: '#3b82f6' },} ), "MA10", cur && ma10[sel] != null ? ` ${ma10[sel].toFixed(2)}` : '']})
-        , _jsxs('span', { children: [_jsx('i', { style: { background: '#a855f7' },} ), "MA20", cur && ma20[sel] != null ? ` ${ma20[sel].toFixed(2)}` : '']})
-        , _jsx('span', { className: "kleg-r", children: "近60日 · 红涨绿跌"  })
+        _jsxs('span', { children: [_jsx('i', { style: { background: '#e8a33d' },} ), "MA5", cur && ma5[selIn] != null ? ` ${ma5[selIn].toFixed(2)}` : '']})
+        , _jsxs('span', { children: [_jsx('i', { style: { background: '#3b82f6' },} ), "MA10", cur && ma10[selIn] != null ? ` ${ma10[selIn].toFixed(2)}` : '']})
+        , _jsxs('span', { children: [_jsx('i', { style: { background: '#a855f7' },} ), "MA20", cur && ma20[selIn] != null ? ` ${ma20[selIn].toFixed(2)}` : '']})
+        , ma60 ? (
+          _jsxs('span', { children: [_jsx('i', { style: { background: '#7d8b96' },} ), "MA60", cur && ma60[selIn] != null ? ` ${ma60[selIn].toFixed(2)}` : '']})
+        ) : null
+        , _jsxs('span', { className: "kleg-r", children: ["近", rng, "日 · 红涨绿跌"  ]})
       ]})
     ]})
   );
@@ -308,15 +356,15 @@ export default function App() {
   const [live, setLive] = useState({});
   const [status, setStatus] = useState('idle');
   const [stamp, setStamp] = useState('');
-  const [preset, setPreset] = useState('all');
-  const [sector, setSector] = useState('');
-  const [risk, setRisk] = useState('all');
+  const [preset, setPreset] = useState(() => loadUi().preset || 'all');
+  const [sector, setSector] = useState(() => loadUi().sector || '');
+  const [risk, setRisk] = useState(() => loadUi().risk || 'all');
   const [showRank, setShowRank] = useState(false);
   const [rankAll, setRankAll] = useState(false);
-  const [sort, setSort] = useState('score');
-  const [dir, setDir] = useState('desc');
+  const [sort, setSort] = useState(() => loadUi().sort || 'score');
+  const [dir, setDir] = useState(() => loadUi().dir || 'desc');
   const [q, setQ] = useState('');
-  const [sel, setSel] = useState(null);
+  const [sel, setSel] = useState(codeFromUrl);
   const [pageSize, setPageSize] = useState(FIRST);
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -332,6 +380,13 @@ export default function App() {
     clearTimeout(noteTimer.current);
     noteTimer.current = setTimeout(() => setNote(''), 5000);
   };
+
+  /* 记住筛选和排序（本机） */
+  useEffect(() => {
+    try {
+      localStorage.setItem(UI_KEY, JSON.stringify({ preset, sector, risk, sort, dir }));
+    } catch (e5) {}
+  }, [preset, sector, risk, sort, dir]);
   useEffect(() => () => clearTimeout(noteTimer.current), []);
 
   /* 点同一项：翻转正/倒序；点新的一项：回到该项目的默认方向 */
@@ -353,7 +408,7 @@ export default function App() {
         const prev = s.k.length > 1 ? s.k[s.k.length - 2] : s.p;
         const row = {
           c: s.c, n: s.n, s: s.s,
-          p0: s.p, k: s.k, kl: s.kl, kc: s.kc,
+          p0: s.p, k: s.k, kl: s.kl, kc: s.kc, m60s: s.m60s || null,
           fl: s.fl || null, fw: s.fw || null,
           m5: s.m5, m10: s.m10, m20: s.m20, m60: s.m60,
           hi: s.hi, lo: s.lo, mv: s.mv,
@@ -412,6 +467,17 @@ export default function App() {
   }, [base]);
 
   const activeSector = sector ? (sectors.find((e) => e.name === sector) || rankSectors.find((e) => e.name === sector)) : null;
+
+  /* 大盘广度：全市场快照上涨家数占比（板块榜对照用） */
+  const marketBreadth = useMemo(() => {
+    let up = 0;
+    let tot = 0;
+    for (const s of base) {
+      tot += 1;
+      if (s.chg > 0) up += 1;
+    }
+    return { up, tot, pct: tot ? (up / tot) * 100 : 0 };
+  }, [base]);
 
   /* 避雷条数：0=无、1=注意、≥2=风险（只做筛选，不改排序/评分） */
   const riskCounts = useMemo(() => {
@@ -480,7 +546,7 @@ export default function App() {
         if (any) setStamp(qtStamp(any.t));
         setStatus('live');
         if (isManual && !first) flash(changed ? `已刷新 ${clock()} · ${changed} 只更新` : `已刷新 ${clock()} · 数据未变`);
-      } catch (e3) {
+      } catch (e6) {
         need.forEach((c) => asked.current.delete(c));
         if (seq.current === id) {
           setStatus('offline');
@@ -521,19 +587,67 @@ export default function App() {
     return arr.sort(makeCmp(sort, dir));
   }, [universe, live, sort, dir]);
 
+  const exportPins = () => {
+    const txt = pins.join(',');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(
+        () => flash('关注列表已复制'),
+        () => window.prompt('复制关注列表', txt)
+      );
+    } else {
+      window.prompt('复制关注列表', txt);
+    }
+  };
+
+  const importPins = () => {
+    const v = window.prompt('粘贴关注代码（逗号或空格分隔）', pins.join(','));
+    if (v == null) return;
+    const codes = (v.match(/\d{6}/g) || []).filter((c, i, a) => a.indexOf(c) === i);
+    if (!codes.length) {
+      flash('没找到 6 位代码');
+      return;
+    }
+    setPins(codes);
+    try {
+      localStorage.setItem(PIN_KEY, JSON.stringify(codes));
+    } catch (e7) {}
+    flash(`已导入 ${codes.length} 只关注`);
+  };
+
   const togglePin = (code) => {
     setPins((prev) => {
       const next = prev.includes(code) ? prev.filter((x) => x !== code) : [...prev, code];
       try {
         localStorage.setItem(PIN_KEY, JSON.stringify(next));
-      } catch (e4) {}
+      } catch (e8) {}
       return next;
     });
   };
 
-  if (sel) {
-    const s = rows.find((r) => r.c === sel);
-    if (s) return _jsx(Detail, { s: s, pinned: pins.includes(s.c), onPin: togglePin, onBack: () => setSel(null), stamp: stamp,} );
+  const selRow = useMemo(() => {
+    if (!sel) return null;
+    const hit = rows.find((r) => r.c === sel);
+    if (hit) return hit;
+    const b = base.find((r) => r.c === sel);
+    if (!b) return null;
+    const lv = live[b.c];
+    const p = lv ? lv.p : b.p0;
+    return {
+      ...b,
+      p,
+      chg: lv && isFinite(lv.chg) ? lv.chg : b.chg0,
+      lb: lv && isFinite(lv.lb) && lv.lb > 0 ? lv.lb : null,
+      amt: lv && lv.amt > 0 ? lv.amt : b.t,
+      avg: lv && isFinite(lv.avg) ? lv.avg : null,
+      d20: dist(p, b.m20),
+      live: !!lv,
+    };
+  }, [sel, rows, base, live]);
+
+  if (selRow) {
+    return (
+      _jsx(Detail, { s: selRow, pinned: pins.includes(selRow.c), onPin: togglePin, onBack: () => setSel(null), stamp: stamp,} )
+    );
   }
 
   return (
@@ -618,6 +732,14 @@ export default function App() {
         ]})
       ]})
 
+      , preset === 'pin' ? (
+        _jsxs('div', { className: "pinbar", children: [
+          _jsx('button', { className: "chip sm" , onClick: exportPins, children: "导出关注"})
+          , _jsx('button', { className: "chip sm" , onClick: importPins, children: "导入关注"})
+          , _jsxs('span', { className: "pinhint", children: ["共 " , pins.length, " 只 · 存在本机"   ]})
+        ]})
+      ) : null
+
       , sectors.length > 1 ? (
         _jsxs('div', { className: "chips sec" , title: "按行业板块筛选（只列当前条件下 ≥3 只的板块）"  , children: [
           _jsx('button', {
@@ -653,7 +775,9 @@ export default function App() {
           ]})
           , showRank ? (
             _jsxs('div', { className: "ranklist", children: [
-              _jsx('div', { className: "rankcap", children: "按板块等权平均涨幅排序 · 点板块看成分股"  })
+              _jsxs('div', { className: "rankcap", children: ["按板块等权平均涨幅排序 · 大盘广度 "
+                   , marketBreadth.up, "/", marketBreadth.tot, "（", marketBreadth.pct.toFixed(0), "%）· 点板块看成分股"
+              ]})
               , rankSectors.slice(0, rankAll ? 300 : 15).map((e, i) => (
                 _jsxs('button', {
 
@@ -753,19 +877,25 @@ export default function App() {
 function Detail({ s, pinned, onPin, onBack, stamp }) {
   const [kl, setKl] = useState(null);
   const [dkl, setDkl] = useState(null);
+  const [m60, setM60] = useState(null);
+  const [kerr, setKerr] = useState(false);
+  const [ktry, setKtry] = useState(0);
   useEffect(() => {
     let on = true;
+    setKerr(false);
     fetch('./klines/k' + s.kc + '.json')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (!on || !d) return;
+        if (!on) return;
+        if (!d) { setKerr(true); return; }
         const e = d[s.c] || d;
         setKl(e.kl || e);
         setDkl(e.dkl || null);
+        setM60(e.m60s || null);
       })
-      .catch(() => {});
+      .catch(() => { if (on) setKerr(true); });
     return () => { on = false; };
-  }, [s.c]);
+  }, [s.c, ktry]);
   const mas = [
     { k: 'MA5', v: s.m5 },
     { k: 'MA10', v: s.m10 },
@@ -780,9 +910,26 @@ function Detail({ s, pinned, onPin, onBack, stamp }) {
         _jsx('button', { className: "back", onClick: onBack, children: "‹ 返回"
 
         })
-        , _jsx('button', { className: 'pin' + (pinned ? ' on' : ''), onClick: () => onPin(s.c), children: 
-          pinned ? '★ 已关注' : '☆ 关注'
-        })
+        , _jsxs('span', { className: "dhead-r", children: [
+          IS_WEB ? (
+            _jsx('button', {
+              className: "pin",
+              onClick: () => {
+                const url = location.origin + location.pathname + '?c=' + s.c;
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                  navigator.clipboard.writeText(url).then(() => alert('链接已复制：' + url), () => window.prompt('复制链接', url));
+                } else {
+                  window.prompt('复制链接', url);
+                }
+              },
+ children: "分享"
+
+            })
+          ) : null
+          , _jsx('button', { className: 'pin' + (pinned ? ' on' : ''), onClick: () => onPin(s.c), children: 
+            pinned ? '★ 已关注' : '☆ 关注'
+          })
+        ]})
       ]})
 
       , _jsxs('div', { className: "dtitle", children: [
@@ -886,7 +1033,9 @@ function Detail({ s, pinned, onPin, onBack, stamp }) {
       , _jsxs('div', { className: "card", children: [
         _jsx('div', { className: "cardh", children: "近60日K线"})
         , kl && kl.length > 10 ? (
-          _jsx(KLine, { data: kl, dates: dkl || snap.dates,}, s.c )
+          _jsx(KLine, { data: kl, dates: dkl || snap.dates, m60: m60,}, s.c )
+        ) : kerr ? (
+          _jsx('button', { className: "more", onClick: () => setKtry((t) => t + 1), children: "K线加载失败 · 点此重试"  })
         ) : (
           _jsx(Spark, { data: s.k, up: (_nullishCoalesce(s.c60, () => ( 0))) >= 0,} )
         )

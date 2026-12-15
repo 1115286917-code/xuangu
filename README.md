@@ -12,10 +12,10 @@
 
 ## 更新数据
 
-选股鱼的数据是收盘快照（`snapshot.js`，5.3MB）。每天收盘数据更新后，在本机运行：
+选股鱼的数据是收盘快照（`snapshot.js` 约 0.78MB，K线在 `klines/` 按需加载）。每天 16:10 定时任务会自动更新并推送；手动更新时运行：
 
 ```
-node ~/.dsh/bot/workspace/xuangu_web_build.mjs
+bash ~/.dsh/bot/workspace/close_update_xuangu.sh
 ```
 
 重新生成 `snapshot.js`，然后重新上传/推送即可。页面里的实时价、量比、分时均价是打开时直接向腾讯行情（qt.gtimg.cn）请求的，会自己跳动。
@@ -23,7 +23,8 @@ node ~/.dsh/bot/workspace/xuangu_web_build.mjs
 ## 文件
 
 - index.html / main.js / App.js / style.css — 页面
-- snapshot.js — 基础快照数据（3050 只的均线/位置/评分等）
+- snapshot.js — 基础快照数据（3050 只的均线/位置/形态分/避雷标签）
+- version.json / meta.js — 构建版本号，页面打开时自动检查新数据并提示更新
 - klines/k0.json…k47.json — 每只股票的近60日K线（每 64 只一包），点开详情时才加载
 - vendor/ — React 18.3.1 运行时（与 Fish Pocket 内置的一致）
 - icons/ — 应用图标

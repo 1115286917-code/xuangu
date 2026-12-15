@@ -24,7 +24,7 @@ node ~/.dsh/bot/workspace/xuangu_web_build.mjs
 
 - index.html / main.js / App.js / style.css — 页面
 - snapshot.js — 基础快照数据（3050 只的均线/位置/评分等）
-- klines/<代码>.json — 每只股票的近60日K线，点开详情时才加载
+- klines/k0.json…k47.json — 每只股票的近60日K线（每 64 只一包），点开详情时才加载
 - vendor/ — React 18.3.1 运行时（与 Fish Pocket 内置的一致）
 - icons/ — 应用图标
 - manifest.webmanifest / sw.js — PWA（添加到主屏幕 + 离线缓存）

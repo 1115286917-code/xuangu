@@ -1,5 +1,5 @@
-const CACHE = 'xuangu-web-2e88eaa30a';
-const CORE = ['./', './index.html', './style.css', './main.js', './App.js', './snapshot.js',
+const CACHE = 'xuangu-web-87fac3b3f8';
+const CORE = ['./', './index.html', './style.css', './main.js', './App.js', './snapshot.js', './meta.js',
   './vendor/miniapp-react.js', './vendor/miniapp-react-dom.js', './vendor/miniapp-react-dom-client.js',
   './vendor/miniapp-jsx-runtime.js', './vendor/miniapp-shared-Z2RCZV57.js',
   './vendor/miniapp-shared-77G4CY5W.js', './manifest.webmanifest',
@@ -14,6 +14,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin || e.request.method !== 'GET') return;
+  if (url.pathname.endsWith('/version.json')) return;
   e.respondWith(
     caches.match(e.request).then((hit) => {
       if (hit) return hit;

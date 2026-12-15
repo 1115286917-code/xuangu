@@ -98,7 +98,7 @@ const PRESETS = [
 
 /* def = 第一次点这一项时的默认方向 */
 const SORTS = [
-  { id: 'score', label: '评分', def: 'desc' },
+  { id: 'score', label: '形态分', def: 'desc' },
   { id: 'prox', label: '贴近月线', def: 'asc' },
   { id: 'pos', label: '60日位置', def: 'asc' },
   { id: 'amt', label: '成交额', def: 'desc' },
@@ -310,6 +310,7 @@ export default function App() {
   const [stamp, setStamp] = useState('');
   const [preset, setPreset] = useState('all');
   const [sector, setSector] = useState('');
+  const [risk, setRisk] = useState('all');
   const [showRank, setShowRank] = useState(false);
   const [rankAll, setRankAll] = useState(false);
   const [sort, setSort] = useState('score');
@@ -353,6 +354,7 @@ export default function App() {
         const row = {
           c: s.c, n: s.n, s: s.s,
           p0: s.p, k: s.k, kl: s.kl, kc: s.kc,
+          fl: s.fl || null, fw: s.fw || null,
           m5: s.m5, m10: s.m10, m20: s.m20, m60: s.m60,
           hi: s.hi, lo: s.lo, mv: s.mv,
           c5: s.c5, c20: s.c20, c60: s.c60,
@@ -411,9 +413,32 @@ export default function App() {
 
   const activeSector = sector ? (sectors.find((e) => e.name === sector) || rankSectors.find((e) => e.name === sector)) : null;
 
+  /* 避雷条数：0=无、1=注意、≥2=风险（只做筛选，不改排序/评分） */
+  const riskCounts = useMemo(() => {
+    const c = { ok: 0, warn: 0, bad: 0 };
+    for (const s of poolBase) {
+      const n = s.fl ? s.fl.length : 0;
+      if (n >= 2) c.bad += 1;
+      else if (n === 1) c.warn += 1;
+      else c.ok += 1;
+    }
+    return c;
+  }, [poolBase]);
+
+  const riskPass = (s) => {
+    const n = s.fl ? s.fl.length : 0;
+    if (risk === 'ok') return n === 0;
+    if (risk === 'warn') return n === 1;
+    if (risk === 'bad') return n >= 2;
+    return true;
+  };
+
   const pool = useMemo(
-    () => (sector ? poolBase.filter((s) => (s.s && s.s !== '—' ? s.s : '未分类') === sector) : poolBase),
-    [poolBase, sector]
+    () =>
+      poolBase
+        .filter((s) => (sector ? (s.s && s.s !== '—' ? s.s : '未分类') === sector : true))
+        .filter(riskPass),
+    [poolBase, sector, risk]
   );
 
   const universe = useMemo(() => {
@@ -554,6 +579,45 @@ export default function App() {
         ))
       })
 
+      , _jsxs('div', { className: "chips risk" , title: "避雷条数筛选：只筛显示，不改排序与评分", children: [
+        _jsx('button', {
+          className: 'chip sm' + (risk === 'all' ? ' on' : ''),
+          onClick: () => {
+            setRisk('all');
+            setPageSize(FIRST);
+          },
+ children: "避雷 全部"
+
+        })
+        , _jsxs('button', {
+          className: 'chip sm' + (risk === 'ok' ? ' on' : ''),
+          onClick: () => {
+            setRisk('ok');
+            setPageSize(FIRST);
+          },
+ children: ["✅ 无避雷 "
+            , _jsx('i', { className: "cn", children: riskCounts.ok})
+        ]})
+        , _jsxs('button', {
+          className: 'chip sm' + (risk === 'warn' ? ' on' : ''),
+          onClick: () => {
+            setRisk('warn');
+            setPageSize(FIRST);
+          },
+ children: ["⚠️ 1条 "
+            , _jsx('i', { className: "cn", children: riskCounts.warn})
+        ]})
+        , _jsxs('button', {
+          className: 'chip sm' + (risk === 'bad' ? ' on' : ''),
+          onClick: () => {
+            setRisk('bad');
+            setPageSize(FIRST);
+          },
+ children: ["❌ ≥2条 "
+            , _jsx('i', { className: "cn", children: riskCounts.bad})
+        ]})
+      ]})
+
       , sectors.length > 1 ? (
         _jsxs('div', { className: "chips sec" , title: "按行业板块筛选（只列当前条件下 ≥3 只的板块）"  , children: [
           _jsx('button', {
@@ -644,6 +708,11 @@ export default function App() {
               _jsxs('div', { className: "nm", children: [
                 pins.includes(s.c) ? _jsx('span', { className: "star", children: "★"}) : null
                 , s.n
+                , s.fl && s.fl.length ? (
+                  _jsxs('span', { className: 'rflag ' + (s.fl.length >= 2 ? 'bad' : 'warn'), children: [
+                    s.fl.length >= 2 ? '❌' : '⚠', " 避雷" , s.fl.length
+                  ]})
+                ) : null
               ]})
               , _jsxs('div', { className: "cd", children: [
                 s.c, " · "  , s.s
@@ -672,10 +741,10 @@ export default function App() {
         ) : null
       ]})
 
-      , _jsxs('div', { className: "foot", children: ["评分为试运行 100 分制：MA20位置与趋势 30＋量比 25＋60日位置 25＋成交额比 20，缺项按剩余权重归一化。"
+      , _jsxs('div', { className: "foot", children: ["形态排序分（试运行 100 分制）：MA20位置与趋势 30＋量比 25＋60日位置 25＋成交额比 20，缺项按剩余权重归一化。"
 
-        , _jsx('b', { children: "权重未经回测，只当排序参考。"}), "均线与评分按 "
-         , AS_OF_FMT, " 收盘算；实时价格不参与评分。资金面未接入。"
+        , _jsx('b', { children: "权重未经回测，只当排序参考，不是买入概率。"}), "均线与形态分按 "
+         , AS_OF_FMT, " 收盘算；实时价格不参与评分。避雷标签只做风险提示，不改排序。资金面未接入。"
       ]})
     ]})
   );
@@ -730,8 +799,8 @@ function Detail({ s, pinned, onPin, onBack, stamp }) {
       ]})
 
       , _jsxs('div', { className: "card", children: [
-        _jsxs('div', { className: "cardh", children: ["位置评分 "
-           , _jsxs('span', { className: "hint", children: ["覆盖 " , sc.coverage, "%"]})
+        _jsxs('div', { className: "cardh", children: ["形态排序分 "
+           , _jsxs('span', { className: "hint", children: ["覆盖 " , sc.coverage, "% · 不是买入概率"  ]})
         ]})
         , _jsxs('div', { className: 'bigscore ' + scTone(sc.total), children: [
           sc.total == null ? '—' : sc.total.toFixed(1)
@@ -751,7 +820,35 @@ function Detail({ s, pinned, onPin, onBack, stamp }) {
             })
           ]}, p.key)
         ))
-        , _jsx('div', { className: "scnote", children: "试运行权重，未经回测；缺项不计入分母。"})
+        , _jsx('div', { className: "scnote", children: "试运行权重，未经回测；缺项不计入分母。只当排序参考，不是买入概率。"})
+      ]})
+
+      , _jsxs('div', { className: "card", children: [
+        _jsxs('div', { className: "cardh", children: ["避雷检查 "
+           , _jsx('span', { className: "hint", children: "只做风险提示，不改排序"})
+        ]})
+        , s.fl && s.fl.length ? (
+          s.fl.map((f) => (
+            _jsxs('div', { className: "kv", children: [
+              _jsx('span', { children: s.fl.length >= 2 ? '❌ 避雷' : '⚠️ 避雷'})
+              , _jsx('b', { className: s.fl.length >= 2 ? 'up' : 'warn', children: f})
+            ]}, f)
+          ))
+        ) : (
+          _jsxs('div', { className: "kv", children: [
+            _jsx('span', { children: "避雷条目"})
+            , _jsx('b', { className: "down", children: "✅ 无" })
+          ]})
+        )
+        , s.fw && s.fw.length
+          ? s.fw.map((f) => (
+              _jsxs('div', { className: "kv", children: [
+                _jsx('span', { children: "注意"})
+                , _jsx('b', { children: f})
+              ]}, f)
+            ))
+          : null
+        , _jsxs('div', { className: "scnote", children: ["按 " , AS_OF_FMT, " 收盘数据：≥2 条 ❌ 不买，1 条 ⚠️ 注意。"       ]})
       ]})
 
       , _jsxs('div', { className: "card", children: [
@@ -833,7 +930,7 @@ function Detail({ s, pinned, onPin, onBack, stamp }) {
       ]})
 
       , _jsxs('div', { className: "foot", children: [
-        s.live ? `行情 ${stamp || '实时'}` : '行情未连上，显示快照', " · 均线与评分按 "   , AS_OF_FMT, " 收盘算 · 资金面未接入"
+        s.live ? `行情 ${stamp || '实时'}` : '行情未连上，显示快照', " · 均线与形态分按 "   , AS_OF_FMT, " 收盘算 · 避雷标签不改排序 · 资金面未接入"
       ]})
     ]})
   );

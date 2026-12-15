@@ -352,7 +352,7 @@ export default function App() {
         const prev = s.k.length > 1 ? s.k[s.k.length - 2] : s.p;
         const row = {
           c: s.c, n: s.n, s: s.s,
-          p0: s.p, k: s.k, kl: s.kl,
+          p0: s.p, k: s.k, kl: s.kl, kc: s.kc,
           m5: s.m5, m10: s.m10, m20: s.m20, m60: s.m60,
           hi: s.hi, lo: s.lo, mv: s.mv,
           c5: s.c5, c20: s.c20, c60: s.c60,
@@ -682,6 +682,21 @@ export default function App() {
 }
 
 function Detail({ s, pinned, onPin, onBack, stamp }) {
+  const [kl, setKl] = useState(null);
+  const [dkl, setDkl] = useState(null);
+  useEffect(() => {
+    let on = true;
+    fetch('./klines/k' + s.kc + '.json')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!on || !d) return;
+        const e = d[s.c] || d;
+        setKl(e.kl || e);
+        setDkl(e.dkl || null);
+      })
+      .catch(() => {});
+    return () => { on = false; };
+  }, [s.c]);
   const mas = [
     { k: 'MA5', v: s.m5 },
     { k: 'MA10', v: s.m10 },
@@ -773,8 +788,8 @@ function Detail({ s, pinned, onPin, onBack, stamp }) {
 
       , _jsxs('div', { className: "card", children: [
         _jsx('div', { className: "cardh", children: "近60日K线"})
-        , s.kl && s.kl.length > 10 ? (
-          _jsx(KLine, { data: s.kl, dates: s.dkl || snap.dates,}, s.c )
+        , kl && kl.length > 10 ? (
+          _jsx(KLine, { data: kl, dates: dkl || snap.dates,}, s.c )
         ) : (
           _jsx(Spark, { data: s.k, up: (_nullishCoalesce(s.c60, () => ( 0))) >= 0,} )
         )

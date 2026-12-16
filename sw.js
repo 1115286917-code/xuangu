@@ -1,4 +1,4 @@
-const CACHE = 'xuangu-web-a49a96f9f5';
+const CACHE = 'xuangu-web-e7172e8961';
 const CORE = ['./', './index.html', './style.css', './main.js', './App.js', './snapshot.js', './meta.js',
   './vendor/miniapp-react.js', './vendor/miniapp-react-dom.js', './vendor/miniapp-react-dom-client.js',
   './vendor/miniapp-jsx-runtime.js', './vendor/miniapp-shared-Z2RCZV57.js',

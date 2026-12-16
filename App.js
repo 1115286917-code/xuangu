@@ -103,6 +103,10 @@ function calcScore(s) {
 
 const PRESETS = [
   { id: 'all', label: '全部', test: () => true },
+  {
+    id: 'early', label: '早盘口径', test: (s) => !!s.early,
+    hint: '9:45 选股硬筛的收盘近似：价≤50 · 总市值30–200亿 · 涨幅−3~+3% · 距MA20 0~+6% · 5日涨停≤1 · 前2日涨幅−2~+10% · 成交额/20日均额≥0.4 · 强板块(≥3家涨停)内跌超−1%剔除（不含 9:45 实时量比）',
+  },
   { id: 'pin', label: '关注', test: (s, pins) => pins.includes(s.c) },
   { id: 'dip', label: '贴月线', test: (s) => s.d20s >= -2 && s.d20s <= 8 },
   { id: 'above', label: '站上月线', test: (s) => s.d20s > 0 },
@@ -117,6 +121,7 @@ const PRESETS = [
 /* def = 第一次点这一项时的默认方向 */
 const SORTS = [
   { id: 'score', label: '形态分', def: 'desc' },
+  { id: 'rank', label: '平均名次', def: 'asc' },
   { id: 'prox', label: '贴近月线', def: 'asc' },
   { id: 'pos', label: '60日位置', def: 'asc' },
   { id: 'amt', label: '成交额', def: 'desc' },
@@ -127,6 +132,7 @@ const SORTS = [
 /* 一律按升序写，方向由 dir 统一取反（asc 原样 / desc 取负） */
 const CMP = {
   score: (a, b) => (_nullishCoalesce(a.sc.total, () => ( -1))) - (_nullishCoalesce(b.sc.total, () => ( -1))),
+  rank: (a, b) => (_nullishCoalesce(a.rank, () => ( 9999))) - (_nullishCoalesce(b.rank, () => ( 9999))),
   prox: (a, b) => Math.abs(a.d20s) - Math.abs(b.d20s),
   pos: (a, b) => (_nullishCoalesce(a.pos, () => ( 999))) - (_nullishCoalesce(b.pos, () => ( 999))),
   amt: (a, b) => a.a20raw - b.a20raw,
@@ -402,29 +408,65 @@ export default function App() {
   };
 
   /* 静态底表：只用快照算，实时数据不参与评分 */
-  const base = useMemo(
-    () =>
-      snap.stocks.map((s) => {
-        const prev = s.k.length > 1 ? s.k[s.k.length - 2] : s.p;
-        const row = {
-          c: s.c, n: s.n, s: s.s,
-          p0: s.p, k: s.k, kl: s.kl, kc: s.kc, m60s: s.m60s || null,
-          fl: s.fl || null, fw: s.fw || null,
-          m5: s.m5, m10: s.m10, m20: s.m20, m60: s.m60,
-          hi: s.hi, lo: s.lo, mv: s.mv,
-          c5: s.c5, c20: s.c20, c60: s.c60,
-          t: s.t, vr: s.vr, pos: s.pos,
-          a20raw: (s.a20 || 0) * 1e4,
-          d20s: dist(s.p, s.m20),
-          d60s: dist(s.p, s.m60),
-          chg0: prev > 0 ? (s.p / prev - 1) * 100 : 0,
-          chg: prev > 0 ? (s.p / prev - 1) * 100 : 0,
-        };
-        row.sc = calcScore(row);
-        return row;
-      }),
-    []
-  );
+  const base = useMemo(() => {
+    const rows = snap.stocks.map((s) => {
+      const prev = s.k.length > 1 ? s.k[s.k.length - 2] : s.p;
+      const row = {
+        c: s.c, n: s.n, s: s.s,
+        p0: s.p, k: s.k, kl: s.kl, kc: s.kc, m60s: s.m60s || null,
+        fl: s.fl || null, fw: s.fw || null,
+        m5: s.m5, m10: s.m10, m20: s.m20, m60: s.m60,
+        hi: s.hi, lo: s.lo, mv: s.mv,
+        tmv: _nullishCoalesce(_nullishCoalesce(s.tmv, () => ( s.mv)), () => ( null)),
+        lu5: _nullishCoalesce(s.lu5, () => ( null)), ch2: _nullishCoalesce(s.ch2, () => ( null)), rel: _nullishCoalesce(s.rel, () => ( null)),
+        c5: s.c5, c20: s.c20, c60: s.c60,
+        t: s.t, vr: s.vr, pos: s.pos,
+        a20raw: (s.a20 || 0) * 1e4,
+        d20s: dist(s.p, s.m20),
+        d60s: dist(s.p, s.m60),
+        chg0: prev > 0 ? (s.p / prev - 1) * 100 : 0,
+        chg: prev > 0 ? (s.p / prev - 1) * 100 : 0,
+      };
+      row.sc = calcScore(row);
+      return row;
+    });
+
+    /* ── 早盘口径（2026-12-16 加）：9:45 选股硬筛的收盘近似 ──
+       价≤50 · 总市值30~200亿 · 当日涨幅 -3~+3% · 距MA20 0~+6% · 5日涨停≤1 ·
+       前2日累计涨幅 -2~+10% · 成交额/20日均额≥0.4 · 强板块(行业涨停≥3家)内当日跌超-1% 剔除。
+       9:45 的实时量比（15分钟量÷20日均量≥0.4）收盘数据复现不了，用成交额/20日均额近似（偏宽松）。 */
+    const ztByInd = new Map();
+    for (const r of rows) {
+      if (r.chg0 > 9.5 && r.s && r.s !== '—') ztByInd.set(r.s, (ztByInd.get(r.s) || 0) + 1);
+    }
+    for (const r of rows) {
+      const miss = [];
+      if (!(r.p0 <= 50)) miss.push('价>50');
+      if (!(r.tmv >= 30 && r.tmv <= 200)) miss.push('市值不在30-200亿');
+      if (!(r.chg0 >= -3 && r.chg0 <= 3)) miss.push('涨幅不在±3%');
+      if (!(r.d20s >= 0 && r.d20s <= 6)) miss.push('距MA20不在0~+6%');
+      if (r.lu5 == null) miss.push('5日涨停数据缺');
+      else if (r.lu5 > 1) miss.push('5日涨停>1');
+      if (r.ch2 == null) miss.push('前2日涨幅数据缺');
+      else if (r.ch2 < -2 || r.ch2 > 10) miss.push('前2日涨幅越界');
+      if (!(r.a20raw > 0 && r.t / r.a20raw >= 0.4)) miss.push('量能<0.4倍均额');
+      if ((ztByInd.get(r.s) || 0) >= 3 && r.chg0 < -1) miss.push('强板块跌超-1%');
+      r.early = miss.length === 0;
+      r.earlyMiss = miss;
+    }
+    /* 平均名次 = (距MA20贴近名次 + 60日相对强度名次)/2，只在早盘口径池子里排；越小越优先（同 pick.py） */
+    const pool = rows.filter((r) => r.early);
+    const byDev = pool.slice().sort((a, b) => Math.abs(a.d20s) - Math.abs(b.d20s) || (a.c < b.c ? -1 : 1));
+    const byRel = pool.filter((r) => r.rel != null).sort((a, b) => b.rel - a.rel || (a.c < b.c ? -1 : 1));
+    const rd = new Map(byDev.map((r, i) => [r.c, i]));
+    const rr = new Map(byRel.map((r, i) => [r.c, i]));
+    for (const r of pool) {
+      const a = rd.get(r.c);
+      const b = rr.has(r.c) ? rr.get(r.c) : a;   // rel 缺失时退化为只看距MA20
+      r.rank = (a + b) / 2;
+    }
+    return rows;
+  }, []);
 
   /* 预设 + 搜索之后、板块筛选之前的集合 */
   const poolBase = useMemo(() => {
@@ -682,10 +724,18 @@ export default function App() {
           _jsx('button', {
 
             className: 'chip' + (preset === p.id ? ' on' : ''),
+            title: p.hint || undefined,
             onClick: () => {
               setPreset(p.id);
               setSector('');
               setPageSize(FIRST);
+              if (p.id === 'early') {
+                setSort('rank');
+                setDir('asc');
+              } else if (sort === 'rank') {
+                setSort('score');
+                setDir('desc');
+              }
             },
  children: 
             p.label
@@ -851,10 +901,19 @@ export default function App() {
               _jsxs('div', { className: 'dp ' + tone(s.d20), children: [signed(s.d20), "%"]})
               , _jsx('div', { className: "dg", children: "距月线"})
             ]})
-            , _jsxs('div', { className: 'col score ' + scTone(s.sc.total), children: [
-              _jsx('div', { className: "sv", children: s.sc.total == null ? '—' : s.sc.total.toFixed(0)})
-              , _jsxs('div', { className: "sw", children: ["覆盖 " , s.sc.coverage, "%"]})
-            ]})
+            , _jsx('div', { className: 'col score ' + (preset === 'early' && s.rank != null ? '' : scTone(s.sc.total)), children: 
+              preset === 'early' && s.rank != null ? (
+                _jsxs(_Fragment, { children: [
+                  _jsx('div', { className: "sv", children: s.rank.toFixed(1)})
+                  , _jsx('div', { className: "sw", children: "平均名次"})
+                ]})
+              ) : (
+                _jsxs(_Fragment, { children: [
+                  _jsx('div', { className: "sv", children: s.sc.total == null ? '—' : s.sc.total.toFixed(0)})
+                  , _jsxs('div', { className: "sw", children: ["覆盖 " , s.sc.coverage, "%"]})
+                ]})
+              )
+            })
           ]}, s.c)
         ))
         , !rows.length ? _jsx('div', { className: "empty", children: "这个条件下没有票"}) : null
@@ -867,7 +926,8 @@ export default function App() {
 
       , _jsxs('div', { className: "foot", children: ["形态排序分（试运行 100 分制）：MA20位置与趋势 30＋量比 25＋60日位置 25＋成交额比 20，缺项按剩余权重归一化。"
 
-        , _jsx('b', { children: "权重未经回测，只当排序参考，不是买入概率。"}), "均线与形态分按 "
+        , _jsx('b', { children: "权重未经回测，只当排序参考，不是买入概率。"}), "「早盘口径」＝9:45 选股硬筛的收盘近似（不含 9:45 实时量比）；平均名次＝(距MA20名次＋60日相对强度名次)/2，越小越优先。 均线与形态分按 "
+
          , AS_OF_FMT, " 收盘算；实时价格不参与评分。避雷标签只做风险提示，不改排序。资金面未接入。"
       ]})
     ]})
@@ -971,6 +1031,29 @@ function Detail({ s, pinned, onPin, onBack, stamp }) {
       ]})
 
       , _jsxs('div', { className: "card", children: [
+        _jsxs('div', { className: "cardh", children: ["早盘口径 "
+           , _jsx('span', { className: "hint", children: "9:45 选股硬筛的收盘近似 · 不含 9:45 实时量比"     })
+        ]})
+        , s.early ? (
+          _jsxs('div', { className: "kv", children: [
+            _jsx('span', { children: "判定"})
+            , _jsxs('b', { className: "down", children: ["✅ 合格"
+               , s.rank != null ? ` · 平均名次 ${s.rank.toFixed(1)}` : ''
+            ]})
+          ]})
+        ) : (
+          _jsxs('div', { className: "kv", children: [
+            _jsx('span', { children: "判定"})
+            , _jsxs('b', { className: "warn", children: ["未过 · "  , (s.earlyMiss || []).join(' / ') || '—']})
+          ]})
+        )
+        , _jsx('div', { className: "scnote", children: "硬筛：价≤50 · 总市值30–200亿 · 涨幅−3~+3% · 距MA20 0~+6% · 5日涨停≤1 · 前2日涨幅−2~+10% · 成交额/20日均额≥0.4 · 强板块(≥3家涨停)内跌超−1%剔除。 平均名次＝(距MA20贴近名次＋60日相对强度名次)/2，越小越优先（同 pick.py）。"
+
+
+        })
+      ]})
+
+      , _jsxs('div', { className: "card", children: [
         _jsxs('div', { className: "cardh", children: ["避雷检查 "
            , _jsx('span', { className: "hint", children: "只做风险提示，不改排序"})
         ]})
@@ -1059,8 +1142,20 @@ function Detail({ s, pinned, onPin, onBack, stamp }) {
           , _jsx('b', { children: s.a20raw > 0 ? (s.t / s.a20raw).toFixed(2) + ' 倍' : '—'})
         ]})
         , _jsxs('div', { className: "kv", children: [
-          _jsx('span', { children: "流通市值"})
-          , _jsx('b', { children: s.mv ? s.mv.toFixed(0) + '亿' : '—'})
+          _jsx('span', { children: "总市值"})
+          , _jsx('b', { children: s.tmv ? s.tmv.toFixed(0) + '亿' : '—'})
+        ]})
+        , _jsxs('div', { className: "kv", children: [
+          _jsx('span', { children: "5日涨停"})
+          , _jsx('b', { children: s.lu5 != null ? s.lu5 + ' 次' : '—'})
+        ]})
+        , _jsxs('div', { className: "kv", children: [
+          _jsx('span', { children: "前2日涨幅"})
+          , _jsx('b', { children: s.ch2 != null ? signed(s.ch2) + '%' : '—'})
+        ]})
+        , _jsxs('div', { className: "kv", children: [
+          _jsx('span', { children: "60日相对强度"})
+          , _jsx('b', { children: s.rel != null ? signed(s.rel) + '%' : '—'})
         ]})
         , _jsxs('div', { className: "kv", children: [
           _jsx('span', { children: "收盘量比"})
